@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ page.title_en }}</title>
+  <meta name="description" content="{{ page.description_en }}" />
+  <link rel="canonical" href="{{ base_url }}{{ page.path }}" />
+  <meta property="og:title" content="{{ page.title_en }}" />
+  <meta property="og:description" content="{{ page.description_en }}" />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "SheetSnap",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Web",
+    "description": {{ page.description_en | tojson }},
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {% for q_en, a_en, q_zh, a_zh in page.faqs %}
+      {
+        "@type": "Question",
+        "name": {{ q_en | tojson }},
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": {{ a_en | tojson }}
+        }
+      }{% if not loop.last %},{% endif %}
+      {% endfor %}
+    ]
+  }
+  </script>
+</head>
+<body data-page-path="{{ page.path }}">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">S</span>
+        <span class="brand-name">SheetSnap</span>
+        <span class="brand-sub" data-en="Invoice AI" data-zh="票表通">Invoice AI</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/pdf-invoice-to-excel" data-en="PDF Invoices" data-zh="PDF发票">PDF Invoices</a>
+        <a href="/fapiao-to-excel" data-en="Chinese Fapiao" data-zh="中文发票">Chinese Fapiao</a>
+        <a href="/receipt-scanner-to-google-sheets" data-en="Receipts" data-zh="收据小票">Receipts</a>
+        <a href="/pricing" data-en="Pricing" data-zh="价格">Pricing</a>
+      </nav>
+      <div class="topbar-actions">
+        <button id="langToggleBtn" class="btn btn-ghost btn-sm" type="button">中文 / EN</button>
+        <button id="openLicenseBtn" class="btn btn-primary btn-sm" type="button" data-en="Activate Pro" data-zh="激活 Pro">Activate Pro</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badge" data-en="{{ page.badge_en }}" data-zh="{{ page.badge_zh }}">{{ page.badge_en }}</div>
+      <h1 data-en="{{ page.h1_en }}" data-zh="{{ page.h1_zh }}">{{ page.h1_en }}</h1>
+      <p class="hero-sub" data-en="{{ page.subtitle_en }}" data-zh="{{ page.subtitle_zh }}">{{ page.subtitle_en }}</p>
+      <div class="status-strip">
+        <span id="tierBadge" class="pill pill-free">FREE TIER · 5/day · 1 file/batch</span>
+        <span id="quotaText" class="muted" data-en="Zero file retention · Max 5 MB/file" data-zh="不保留原文件 · 单文件上限 5 MB">Zero file retention · Max 5 MB/file</span>
+      </div>
+    </section>
+
+    <section class="card workspace-card">
+      <div id="dropZone" class="dropzone" tabindex="0">
+        <input id="fileInput" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" multiple hidden />
+        <div class="dropzone-icon">📄</div>
+        <h2 data-en="Drop PDF invoices, fapiao, or receipt photos here" data-zh="拖入 PDF 发票、电子发票或收据照片">Drop PDF invoices, fapiao, or receipt photos here</h2>
+        <p class="muted" data-en="Supports PDF, PNG, JPG, WEBP up to {{ max_mb }} MB each" data-zh="支持 PDF / PNG / JPG / WEBP，单文件最大 {{ max_mb }} MB">Supports PDF, PNG, JPG, WEBP up to {{ max_mb }} MB each</p>
+        <div class="dropzone-actions">
+          <button id="browseBtn" class="btn btn-primary" type="button" data-en="Choose File(s)" data-zh="选择文件">Choose File(s)</button>
+          <button id="sampleBtn" class="btn btn-secondary" type="button" data-en="Try Built-in Sample Invoice" data-zh="一键体验内置样例发票">Try Built-in Sample Invoice</button>
+        </div>
+      </div>
+
+      <div id="feedbackBanner" class="banner hidden"></div>
+
+      <div id="resultsSection" class="results-section hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <h3 data-en="Extracted Ledger (Click any cell to edit)" data-zh="识别结果台账（点击任意单元格可直接微调）">Extracted Ledger (Click any cell to edit)</h3>
+            <span id="rowCountBadge" class="pill">0 rows</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="copySheetsBtn" class="btn btn-secondary btn-sm" type="button" data-en="Copy for Google Sheets" data-zh="复制到 Google Sheets">Copy for Google Sheets</button>
+            <button id="downloadCsvBtn" class="btn btn-secondary btn-sm" type="button" data-en="Download CSV" data-zh="下载 CSV">Download CSV</button>
+            <button id="downloadXlsxBtn" class="btn btn-primary btn-sm" type="button" data-en="Download Excel (.xlsx)" data-zh="下载双表 Excel (.xlsx)">Download Excel (.xlsx)</button>
+            <button id="clearRowsBtn" class="btn btn-ghost btn-sm" type="button" data-en="Clear" data-zh="清空">Clear</button>
+          </div>
+        </div>
+
+        <div id="summaryGrid" class="summary-grid"></div>
+
+        <div class="table-wrap">
+          <table id="ledgerTable">
+            <thead>
+              <tr>
+                <th data-en="Date" data-zh="日期">Date</th>
+                <th data-en="Vendor" data-zh="商家 / 销售方">Vendor</th>
+                <th data-en="Currency" data-zh="币种">Currency</th>
+                <th data-en="Subtotal" data-zh="小计">Subtotal</th>
+                <th data-en="Tax" data-zh="税额">Tax</th>
+                <th data-en="Total" data-zh="合计">Total</th>
+                <th data-en="Category" data-zh="分类">Category</th>
+                <th data-en="Invoice #" data-zh="发票号">Invoice #</th>
+                <th data-en="Summary" data-zh="摘要">Summary</th>
+                <th data-en="File" data-zh="源文件">File</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="pricing-grid">
+      <div class="card plan-card">
+        <div class="plan-tag" data-en="Free" data-zh="免费体验">Free</div>
+        <h3>$0</h3>
+        <ul>
+          <li data-en="{{ free_daily_limit }} extractions per day" data-zh="每天免费提取 {{ free_daily_limit }} 次">{{ free_daily_limit }} extractions per day</li>
+          <li data-en="1 file per upload" data-zh="单次上传 1 份文件">1 file per upload</li>
+          <li data-en="2-tab .xlsx & Google Sheets copy" data-zh="支持双表 Excel 与表格复制">2-tab .xlsx & Google Sheets copy</li>
+        </ul>
+        {% if gumroad_free_url %}
+        <div class="plan-cta">
+          <a class="btn btn-secondary" href="{{ gumroad_free_url }}" target="_blank" rel="noopener" data-en="Get Free Starter Kit ($0+)" data-zh="免费领 AI 记账入门包 ($0+)">Get Free Starter Kit ($0+)</a>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="card plan-card plan-pro">
+        <div class="plan-tag" data-en="Pro Batch" data-zh="Pro 批量版">Pro Batch</div>
+        <h3>\$9.9<span class="period" data-en="/mo · or ¥29/mo" data-zh="/月 · 国内 ¥29/月">/mo · or ¥29/mo</span></h3>
+        <ul>
+          <li data-en="{{ pro_monthly_limit }} extractions per month" data-zh="每月 {{ pro_monthly_limit }} 次高精度提取">{{ pro_monthly_limit }} extractions per month</li>
+          <li data-en="Batch up to 5 files at once" data-zh="单次批量处理最多 5 份票据">Batch up to 5 files at once</li>
+          <li data-en="Priority Gemini Flash processing" data-zh="多币种与中文发票高速识别">Priority Gemini Flash processing</li>
+        </ul>
+        <div class="plan-cta">
+          {% if gumroad_pro_url %}
+          <a class="btn btn-primary" href="{{ gumroad_pro_url }}" target="_blank" rel="noopener" data-en="Get Pro Key" data-zh="购买 Pro 激活码">Get Pro Key</a>
+          {% else %}
+          <button id="openLicenseFromCardBtn" class="btn btn-primary" type="button" data-en="Enter Pro License Key" data-zh="输入 Pro 激活码">Enter Pro License Key</button>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card plan-card">
+        <div class="plan-tag" data-en="BYOK Templates" data-zh="零月租源码包">BYOK Templates</div>
+        <h3>\$39<span class="period" data-en=" one-time · ¥69" data-zh=" 买断 · 国内 ¥69"> one-time · ¥69</span></h3>
+        <ul>
+          <li data-en="Google Sheets + Gemini 3-in-1 Bundle" data-zh="Google 表格 + Gemini 3合1模板包">Google Sheets + Gemini 3-in-1 Bundle</li>
+          <li data-en="Drive Invoice Scanner + B2B CRM + Content Calendar" data-zh="网盘扫发票 + 外贸CRM草稿 + 社媒日历">Drive Invoice Scanner + B2B CRM + Content Calendar</li>
+          <li data-en="Runs on your own free AI Studio Key (\$0/mo)" data-zh="用自己的免费 Key 运行，零服务器月费">Runs on your own free AI Studio Key (\$0/mo)</li>
+        </ul>
+        {% if horse_b_url %}
+        <div class="plan-cta">
+          <a class="btn btn-secondary" href="{{ horse_b_url }}" target="_blank" rel="noopener" data-en="View 3-in-1 Bundle" data-zh="查看 3合1 模板包">View 3-in-1 Bundle</a>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card faq-card">
+      <h2 data-en="Frequently Asked Questions" data-zh="常见问题">Frequently Asked Questions</h2>
+      <div class="faq-list">
+        {% for q_en, a_en, q_zh, a_zh in page.faqs %}
+        <details>
+          <summary data-en="{{ q_en }}" data-zh="{{ q_zh }}">{{ q_en }}</summary>
+          <p data-en="{{ a_en }}" data-zh="{{ a_zh }}">{{ a_en }}</p>
+        </details>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card workflow-card">
+      <h2 data-en="Supported Workflows & Templates" data-zh="热门票据转换场景">Supported Workflows & Templates</h2>
+      <div class="workflow-chips">
+        {% for w_path, w_en, w_zh in all_seo_pages %}
+        <a class="workflow-chip{% if w_path == page.path %} active{% endif %}" href="{{ w_path }}" data-en="{{ w_en }}" data-zh="{{ w_zh }}">{{ w_en }}</a>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>SheetSnap · Powered by Google Cloud Run & Vertex AI Gemini</span>
+      <div class="footer-links">
+        <a href="/pdf-invoice-to-excel">PDF to Excel</a>
+        <a href="/bank-statement-pdf-to-excel">Statements</a>
+        <a href="/fapiao-to-excel">Fapiao</a>
+        <a href="/.well-known/agent.json">agent.json</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="licenseModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-content card">
+      <div class="modal-head">
+        <h3 data-en="Activate SheetSnap Pro" data-zh="激活 SheetSnap Pro">Activate SheetSnap Pro</h3>
+        <button id="closeLicenseBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <p class="muted" data-en="Paste your Gumroad license key or SSPRO-... activation code." data-zh="输入你获取的 SSPRO-... 激活码或 Gumroad License Key。">Paste your Gumroad license key or SSPRO-... activation code.</p>
+      <input id="licenseInput" class="input" type="text" placeholder="SSPRO-MONTHLY-... or Gumroad key" />
+      <div id="licenseStatusMsg" class="muted small"></div>
+      <div class="modal-actions">
+        <button id="clearLicenseBtn" class="btn btn-ghost btn-sm" type="button" data-en="Remove Key" data-zh="清除激活码">Remove Key</button>
+        <button id="verifyLicenseBtn" class="btn btn-primary btn-sm" type="button" data-en="Verify & Activate" data-zh="验证并激活">Verify & Activate</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
