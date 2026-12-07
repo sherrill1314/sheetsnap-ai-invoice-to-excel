@@ -76,17 +76,40 @@ def create_app(
 
     extract_impl = extractor_fn or extract_document_fields
 
+    def _cors_json(data: Any, status_code: int = 200) -> Response:
+        return Response(
+            content=json.dumps(data, indent=2, ensure_ascii=False),
+            status_code=status_code,
+            media_type="application/json",
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, x-license-key",
+            },
+        )
+
+    @app.options("/{full_path:path}", include_in_schema=False)
+    def cors_preflight(full_path: str) -> Response:
+        return Response(
+            status_code=204,
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, x-license-key",
+            },
+        )
+
     @app.get("/api/health")
-    def health() -> Dict[str, Any]:
+    def health() -> Response:
         s = _get_settings()
-        return {
+        return _cors_json({
             "status": "ok",
             "service": "sheetsnap",
             "model": s.gemini_model,
             "max_file_mb": s.max_file_bytes // (1024 * 1024),
             "free_daily_limit": s.free_daily_limit,
             "pro_monthly_limit": s.pro_monthly_limit,
-        }
+        })
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots(request: Request) -> str:
@@ -161,7 +184,127 @@ def create_app(
             },
             "limits": {"max_file_bytes": s.max_file_bytes, "free_daily_limit": s.free_daily_limit},
         }
-        return Response(content=json.dumps(manifest, indent=2), media_type="application/json")
+        return _cors_json(manifest)
+
+    @app.get("/agent-manifest.json")
+    @app.get("/agents/agent-manifest.json")
+    def open_agentic_web_manifest(request: Request) -> Response:
+        """Open Agentic Web MVP 0.3 portable site manifest."""
+        s = _get_settings()
+        base = _resolve_base_url(request, s)
+        return _cors_json({
+            "spec_version": "0.3",
+            "site": {
+                "name": "SheetSnap",
+                "url": base,
+                "description": "Portable multi-agent invoice, receipt, and Chinese fapiao extraction network.",
+                "cors": True,
+            },
+            "networks": [
+                {
+                    "name": "sheetsnap_invoice_network",
+                    "front_agent": "invoice_orchestrator",
+                    "hocon": f"{base}/agents/sheetsnap-network.json",
+                    "description": "Multimodal document extraction, currency normalization, and 2-tab Excel/CSV export.",
+                    "capabilities": ["invoice-ocr", "receipt-extraction", "fapiao-parsing", "xlsx-export", "csv-export"],
+                    "pricing": {"free_daily_limit": s.free_daily_limit, "pro_monthly_limit": s.pro_monthly_limit},
+                }
+            ],
+            "peer_policy": {
+                "allow_external_peers": False,
+                "sly_data_default": "deny",
+                "site_actions_base": base,
+            },
+        })
+
+    @app.get("/agents/sheetsnap-network.json")
+    def open_agentic_web_network(request: Request) -> Response:
+        """Open Agentic Web MVP 0.3 resolved Neuro SAN portable JSON agent graph."""
+        s = _get_settings()
+        base = _resolve_base_url(request, s)
+        return _cors_json({
+            "metadata": {
+                "name": "sheetsnap_invoice_network",
+                "spec_version": "0.3",
+                "description": "Converts PDF invoices, receipts, and Chinese fapiao images into structured ledger tables and 2-tab Excel workbooks.",
+                "license": "MIT",
+                "front_agent": "invoice_orchestrator",
+            },
+            "llm_config": {
+                "model_hint": s.gemini_model,
+                "provider_hint": "google-vertex-ai",
+                "byok_supported": True,
+            },
+            "sly_data_policy": {
+                "default": "deny",
+                "allowed_inbound": [],
+                "allowed_outbound": ["session_tier"],
+            },
+            "site_actions": [
+                {
+                    "name": "extract_document",
+                    "purpose": "Upload PDF/image invoice or receipt in memory and return normalized accounting JSON rows.",
+                    "method": "POST",
+                    "url": f"{base}/api/extract",
+                    "content_type": "multipart/form-data",
+                    "effect": "read_only_in_memory",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {
+                            "files": {"type": "array", "description": "1-5 PDF/PNG/JPG/WEBP files, max 5 MB each"}
+                        },
+                        "required": ["files"],
+                    },
+                },
+                {
+                    "name": "export_xlsx_ledger",
+                    "purpose": "Generate 2-tab Invoice_Ledger + Monthly_Summary Excel workbook from extracted rows.",
+                    "method": "POST",
+                    "url": f"{base}/api/export/xlsx",
+                    "content_type": "application/json",
+                    "effect": "deterministic_export",
+                },
+            ],
+            "tools": [
+                {
+                    "name": "invoice_orchestrator",
+                    "function": {
+                        "description": "Coordinates multimodal document parsing, currency/tax normalization, and ledger validation."
+                    },
+                    "instructions": "Accept an uploaded invoice/receipt via site action extract_document, normalize fields via accounting_categorizer, verify math via ledger_auditor, and emit structured rows.",
+                    "tools": ["document_extractor", "accounting_categorizer", "ledger_auditor"],
+                },
+                {
+                    "name": "document_extractor",
+                    "function": {
+                        "description": "Extracts date, vendor, currency, subtotal, tax, total, category, invoice_number, and summary from PDF or image bytes.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "filename": {"type": "string"},
+                                "mime_type": {"type": "string"},
+                            },
+                            "required": ["filename", "mime_type"],
+                        },
+                    },
+                    "instructions": "Parse raw document bytes strictly in memory with zero persistence and emit raw accounting fields.",
+                },
+                {
+                    "name": "accounting_categorizer",
+                    "function": {
+                        "description": "Standardizes ISO dates (YYYY-MM-DD), ISO currency codes (USD/CNY/EUR/GBP/JPY), and expense categories."
+                    },
+                    "instructions": "Map regional currency symbols (such as ¥/人民币 -> CNY) and classify items into Software, Travel, Meals, Office, Logistics, Marketing, or Other.",
+                },
+                {
+                    "name": "ledger_auditor",
+                    "function": {
+                        "description": "Checks numeric consistency between subtotal, tax, and total before export."
+                    },
+                    "instructions": "Ensure numeric fields are valid decimals and flag discrepancies for inline user editing before .xlsx or UTF-8 BOM CSV export.",
+                },
+            ],
+        })
 
     @app.post("/api/license/verify")
     def verify_license_endpoint(body: LicenseVerifyRequest) -> Dict[str, Any]:

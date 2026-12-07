@@ -199,8 +199,24 @@ def test_seo_routes_sitemap_and_agent_manifest():
 
     manifest = client.get("/.well-known/agent.json")
     assert manifest.status_code == 200
+    assert manifest.headers.get("access-control-allow-origin") == "*"
     data = manifest.json()
     assert data["version"] == "1.1.0"
     assert "pricing" in data
     assert "input_schema" in data
     assert "output_schema" in data
+
+    for mpath in ["/agent-manifest.json", "/agents/agent-manifest.json"]:
+        mr = client.get(mpath)
+        assert mr.status_code == 200
+        assert mr.headers.get("access-control-allow-origin") == "*"
+        mj = mr.json()
+        assert mj["spec_version"] == "0.3"
+        assert mj["networks"][0]["name"] == "sheetsnap_invoice_network"
+
+    nr = client.get("/agents/sheetsnap-network.json")
+    assert nr.status_code == 200
+    assert nr.headers.get("access-control-allow-origin") == "*"
+    nj = nr.json()
+    assert nj["metadata"]["front_agent"] == "invoice_orchestrator"
+    assert len(nj["tools"]) == 4
